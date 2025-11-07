@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Project Prioritiser — Simple Tool</title>
+<meta name="description" content="Minimal web app to score and prioritise projects (value/effort). Copy results to Google Sheets or download CSV." />
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#4f46e5; --glass: rgba(255,255,255,0.03);
+    --success:#10b981; --danger:#ef4444; --card-radius:12px; --pad:14px;
+    font-family: Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    color-scheme: dark;
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#07102a 0%, #071428 100%); color:#e6eef8;}
+  .wrap{max-width:1100px;margin:28px auto;padding:20px;}
+  header{display:flex;align-items:center;gap:16px;margin-bottom:18px;}
+  h1{font-size:20px;margin:0}
+  p.lead{margin:0;color:var(--muted);font-size:13px}
+  .card{background:var(--card);border-radius:var(--card-radius);padding:var(--pad);box-shadow:0 6px 18px rgba(2,6,23,0.6);margin-bottom:16px}
+  form.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+  input[type="text"], input[type="number"], textarea, select{
+    width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);
+    background:var(--glass);color:inherit;font-size:14px;box-sizing:border-box;
+  }
+  textarea{min-height:60px;resize:vertical}
+  .full{grid-column:1/-1}
+  .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+  button{background:linear-gradient(180deg,var(--accent), #4338ca);border:0;padding:10px 12px;border-radius:10px;color:white;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+  th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,0.02);text-align:left;vertical-align:middle}
+  th{font-size:12px;color:var(--muted);font-weight:600}
+  td small{color:var(--muted);display:block}
+  .priority{font-weight:700}
+  .tools{display:flex;gap:8px;align-items:center}
+  .mini{padding:6px 8px;border-radius:8px;font-size:13px}
+  .danger{background:linear-gradient(180deg,#ef4444,#b91c1c);border:0}
+  .success{background:linear-gradient(180deg,#10b981,#059669);border:0}
+  .muted{color:var(--muted);font-size:13px}
+  .empty{padding:20px;text-align:center;color:var(--muted)}
+  .small-muted{font-size:12px;color:var(--muted)}
+  .btn-link{background:transparent;color:var(--accent);border:0;padding:0;cursor:pointer;font-weight:600}
+  @media (max-width:720px){
+    form.grid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(180deg,#0ea5e9,#4f46e5);display:flex;align-items:center;justify-content:center;font-weight:700">P</div>
+      <div>
+        <h1>Project Prioritiser</h1>
+        <p class="lead">Add projects, score them (value / effort) and sort automatically. Copy results to Google Sheets or download CSV.</p>
+      </div>
+    </header>
+
+    <section class="card" aria-labelledby="add-project">
+      <h3 id="add-project" style="margin:0 0 8px 0">Add project</h3>
+      <form id="projectForm" class="grid" onsubmit="return false;">
+        <div>
+          <label for="name">Project name</label>
+          <input id="name" type="text" placeholder="e.g. Pty Differentiation strategy" required />
+        </div>
+        <div>
+          <label for="value">Value (0–1000)</label>
+          <input id="value" type="number" min="0" max="1000" step="1" value="800" required />
+        </div>
+        <div>
+          <label for="desc">Short description</label>
+          <input id="desc" type="text" placeholder="One-line description (optional)" />
+        </div>
+        <div>
+          <label for="effort">Effort (1–20) — higher = more effort</label>
+          <input id="effort" type="number" min="1" max="20" step="1" value="5" required />
+        </div>
+        <div class="full">
+          <label for="wins">Wins expected (short)</label>
+          <textarea id="wins" placeholder="What business wins will this deliver?"></textarea>
+        </div>
+        <div class="full actions">
+          <button id="addBtn">Add project</button>
+          <button id="clearBtn" class="ghost" type="button">Clear form</button>
+          <div style="margin-left:auto" class="small-muted">Saved locally in your browser. Use <strong>Copy TSV</strong> to paste into Google Sheets.</div>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;align-items:center;gap:12px">
+        <h3 style="margin:0">Prioritised projects</h3>
+        <div class="muted" style="margin-left:8px">Sorted by <strong>Priority (value ÷ effort)</strong></div>
+        <div style="margin-left:auto" class="tools">
+          <button id="copyTsv" class="mini ghost">Copy TSV (Google Sheets)</button>
+          <button id="downloadCsv" class="mini ghost">Download CSV</button>
+          <button id="clearAll" class="mini ghost" title="Remove all projects">Clear all</button>
+        </div>
+      </div>
+
+      <div id="tableWrap" style="margin-top:12px">
+        <table id="projectsTable" aria-live="polite">
+          <thead>
+            <tr>
+              <th style="width:8%">#</th>
+              <th style="width:18%">Project</th>
+              <th style="width:28%">Description / Wins</th>
+              <th style="width:10%">Value</th>
+              <th style="width:8%">Effort</th>
+              <th style="width:10%">Priority</th>
+              <th style="width:8%">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <!-- rows injected here -->
+          </tbody>
+        </table>
+      </div>
+
+      <div id="emptyState" class="empty" style="display:none">No projects yet — add one using the form above.</div>
+
+    </section>
+
+    <section class="card small-muted">
+      <strong>How it works</strong>
+      <ul>
+        <li>Give each project a <em>Value</em> (0–1000): higher = more value to company.</li>
+        <li>Give each project an <em>Effort</em> (1–20): higher = more time, cost, R&D.</li>
+        <li>Priority score = Value ÷ Effort. Higher score = higher priority.</li>
+      </ul>
+      <div style="margin-top:8px">Tip: use the <em>Copy TSV</em> button and paste into Google Sheets — columns will align.</div>
+    </section>
+  </div>
+
+<script>
+(() => {
+  // Utilities
+  const $ = (id) => document.getElementById(id);
+  const qs = (s) => document.querySelector(s);
+  let projects = [];
+
+  // Seed example (based on your screenshot) — you can remove these entries later
+  const seed = [
+    {name:"Pty Differentiation strategy for top performing Pty", desc:"Execute strategy to create/enhance content where Pty shines", wins:"Allows us to benefit from Pty by executing very specific strategy", value:1000, effort:5},
+    {name:"Accounting Calculator - SEO", desc:"Create content around accounting calculator", wins:"Benefit from calculators development", value:800, effort:5},
+    {name:"Research Featured snippet optimisation", desc:"Research how to optimise for featured snippets", wins:"Get more featured snippets", value:800, effort:5},
+  ];
+
+  // Persistence
+  const STORAGE_KEY = "project_prioritiser_v1";
+  function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(projects)); }
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) projects = JSON.parse(raw);
+      else { projects = seed; save(); }
+    } catch(e) { projects = seed; }
+  }
+
+  // Compute priority and sort
+  function computePriority(item) {
+    const effort = Number(item.effort) || 1;
+    if (effort <= 0) return 0;
+    return Number(item.value) / effort;
+  }
+
+  function sortedProjects() {
+    // attach computed priority
+    return projects.map(p => ({...p, priority: computePriority(p)}))
+                   .sort((a,b) => b.priority - a.priority);
+  }
+
+  // Render
+  function render() {
+    const tbody = $("tbody");
+    tbody.innerHTML = "";
+    const list = sortedProjects();
+    if (list.length === 0) {
+      $("projectsTable").style.display = "none";
+      $("emptyState").style.display = "block";
+      return;
+    } else {
+      $("projectsTable").style.display = "";
+      $("emptyState").style.display = "none";
+    }
+
+    list.forEach((p, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${i+1}</td>
+        <td>
+          <strong>${escapeHtml(p.name)}</strong>
+          <small class="small-muted">${p.desc ? escapeHtml(p.desc) : ""}</small>
+        </td>
+        <td>
+          <div>${p.wins ? escapeHtml(p.wins) : "<span class='small-muted'>—</span>"}</div>
+        </td>
+        <td>${Number(p.value).toLocaleString()}</td>
+        <td>${Number(p.effort)}</td>
+        <td class="priority">${Number(p.priority).toFixed(2)}</td>
+        <td>
+          <button class="btn-link" data-action="edit" data-index="${i}">Edit</button>
+          <button class="btn-link" data-action="delete" data-index="${i}" style="color:var(--danger)">Delete</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+    save();
+  }
+
+  // Escape helper
+  function escapeHtml(str) {
+    if (!str && str !== 0) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  // Form actions
+  const formElements = {
+    name: $("name"),
+    desc: $("desc"),
+    value: $("value"),
+    effort: $("effort"),
+    wins: $("wins"),
+    addBtn: $("addBtn"),
+    clearBtn: $("clearBtn")
+  };
+
+  let isEditing = false;
+  let editIndex = null;
+
+  function resetForm() {
+    formElements.name.value = "";
+    formElements.desc.value = "";
+    formElements.value.value = 800;
+    formElements.effort.value = 5;
+    formElements.wins.value = "";
+    formElements.addBtn.textContent = "Add project";
+    isEditing = false;
+    editIndex = null;
+  }
+
+  function validateForm() {
+    const name = formElements.name.value.trim();
+    const value = Number(formElements.value.value);
+    const effort = Number(formElements.effort.value);
+    if (!name) { alert("Project name required."); return false; }
+    if (!(value >= 0 && value <= 1000)) { alert("Value must be between 0 and 1000."); return false; }
+    if (!(effort >= 1 && effort <= 20)) { alert("Effort must be between 1 and 20."); return false; }
+    return true;
+  }
+
+  formElements.addBtn.addEventListener("click", () => {
+    if (!validateForm()) return;
+    const item = {
+      name: formElements.name.value.trim(),
+      desc: formElements.desc.value.trim(),
+      value: Number(formElements.value.value),
+      effort: Number(formElements.effort.value),
+      wins: formElements.wins.value.trim()
+    };
+    if (isEditing && editIndex != null) {
+      // find by priority-sorted index: we need to map back
+      const sorted = sortedProjects();
+      // sorted[editIndex] corresponds to that rank, find its unique match by name+value as fallback
+      const target = sorted[editIndex];
+      // find actual index in projects array by matching object (name+value+effort)
+      const realIdx = projects.findIndex(p => p.name===target.name && Number(p.value)===Number(target.value) && Number(p.effort)===Number(target.effort));
+      if (realIdx >= 0) projects[realIdx] = item;
+      else projects.push(item);
+      resetForm();
+    } else {
+      projects.push(item);
+    }
+    render();
+  });
+
+  formElements.clearBtn.addEventListener("click", () => resetForm());
+
+  // Table actions (delegate)
+  $("tbody").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const idx = Number(btn.dataset.index);
+    const sorted = sortedProjects();
+    const target = sorted[idx];
+    const realIdx = projects.findIndex(p => p.name===target.name && Number(p.value)===Number(target.value) && Number(p.effort)===Number(target.effort));
+
+    if (action === "delete") {
+      if (!confirm("Delete this project?")) return;
+      if (realIdx >= 0) projects.splice(realIdx,1);
+      render();
+    } else if (action === "edit") {
+      if (realIdx < 0) return alert("Unable to identify the project to edit.");
+      const p = projects[realIdx];
+      formElements.name.value = p.name;
+      formElements.desc.value = p.desc;
+      formElements.value.value = p.value;
+      formElements.effort.value = p.effort;
+      formElements.wins.value = p.wins;
+      isEditing = true;
+      editIndex = idx;
+      formElements.addBtn.textContent = "Save changes";
+      window.scrollTo({top:0,behavior:"smooth"});
+    }
+  });
+
+  // Copy TSV (Google Sheets)
+  function makeTsv(rows) {
+    const headers = ["Project","Description","Wins expected","Value","Effort","Priority"];
+    const lines = [headers.join("\t")];
+    rows.forEach(r => {
+      const cols = [
+        r.name,
+        r.desc || "",
+        r.wins || "",
+        String(r.value),
+        String(r.effort),
+        Number(r.priority).toFixed(2)
+      ].map(cell => cell?.toString().replace(/\t/g,' ')); // remove stray tabs
+      lines.push(cols.join("\t"));
+    });
+    return lines.join("\n");
+  }
+
+  function makeCsv(rows) {
+    const headers = ["Project","Description","Wins expected","Value","Effort","Priority"];
+    const esc = (s) => `"${String(s||"").replace(/"/g,'""')}"`;
+    const lines = [headers.map(esc).join(",")];
+    rows.forEach(r => {
+      lines.push([r.name, r.desc || "", r.wins || "", r.value, r.effort, Number(r.priority).toFixed(2)].map(esc).join(","));
+    });
+    return lines.join("\n");
+  }
+
+  $("copyTsv").addEventListener("click", async () => {
+    const rows = sortedProjects();
+    if (rows.length === 0) return alert("No projects to copy.");
+    const tsv = makeTsv(rows);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      alert("Copied TSV to clipboard. Open Google Sheets and paste (Ctrl+V / Cmd+V).");
+    } catch (e) {
+      // fallback
+      const ta = document.createElement("textarea");
+      ta.value = tsv; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+      alert("Copied TSV to clipboard (fallback). Paste into Google Sheets.");
+    }
+  });
+
+  $("downloadCsv").addEventListener("click", () => {
+    const rows = sortedProjects();
+    if (rows.length === 0) return alert("No projects to download.");
+    const csv = makeCsv(rows);
+    const blob = new Blob([csv], {type:"text/csv"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "project-priorities.csv";
+    document.body.appendChild(a); a.click();
+    a.remove(); URL.revokeObjectURL(url);
+  });
+
+  $("clearAll").addEventListener("click", () => {
+    if (!confirm("Remove all projects? This cannot be undone.")) return;
+    projects = [];
+    save();
+    render();
+  });
+
+  // Initialize
+  load();
+  render();
+
+  // Small accessibility: allow Enter to submit in form when focused
+  document.getElementById("projectForm").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.target.tagName !== "TEXTAREA")) {
+      e.preventDefault(); $("addBtn").click();
+    }
+  });
+
+  // Expose for debugging (optional)
+  window._pp = {
+    getProjects: () => projects,
+    reset: () => { projects = []; save(); render(); }
+  };
+
+})();
+</script>
+</body>
+</html>
